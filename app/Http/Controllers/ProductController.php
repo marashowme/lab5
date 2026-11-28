@@ -3,12 +3,13 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\ProductRequest;
-use App\Models\Category;
 use App\Models\Filter;
 use App\Models\Product;
 use App\Models\ProductTranslation;
 use App\Queries\ProductFilter;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Gate;
 
 class ProductController extends Controller
 {
@@ -18,7 +19,7 @@ class ProductController extends Controller
             'filter' => ['nullable', 'integer', 'exists:filter,filter_id'],
         ]);
 
-        $lang     = $request->query('lang', 'uk');
+        $lang = $request->query('lang', 'uk');
         $filterId = $request->query('filter');
 
         $query = Product::with([
@@ -30,80 +31,21 @@ class ProductController extends Controller
 
         if ($request->filled('search')) {
             $search = $request->input('search');
-            $query->whereHas('translations', function ($q) use ($search, $lang) {
-                $q->whereIn('locale', [$lang, 'uk'])
-                    ->where('name', 'like', '%' . $search . '%');
+            $query->whereHas('translations', function ($q) use ($search) {
+                $q->where('name', 'like', "%{$search}%");
             });
         }
 
-        $query->when($filterId, function ($q) use ($filterId) {
-            $q->whereHas('filters', function ($f) use ($filterId) {
-                $f->where('filter.filter_id', $filterId);
+        if ($filterId) {
+            $query->whereHas('filters', function ($q) use ($filterId) {
+                $q->where('filter.filter_id', $filterId);
             });
-        });
-
-        $query->orderBy(
-            ProductTranslation::select('name')
-                ->whereColumn('product_translations.product_id', 'products.id')
-                ->whereIn('locale', [$lang, 'uk'])
-                ->orderByRaw('locale = ? DESC', [$lang])
-                ->limit(1)
-        );
+        }
 
         $products = $query->paginate(10)->withQueryString();
-        $filters  = Filter::pluck('filter_name', 'filter_id');
+        $filters = Filter::orderBy('filter_name')->get();
 
-        return view('product.index', compact('products', 'lang', 'filters', 'filterId'));
-    }
-
-    public function admin(Request $request, ProductFilter $filter)
-    {
-        $input = $request->validate([
-            'search'      => ['nullable', 'string', 'max:100'],
-            'category_id' => ['nullable', 'integer', 'exists:categories,id'],
-            'filter_id'   => ['nullable', 'integer', 'exists:filter,filter_id'],
-            'sort'        => ['nullable', 'string', 'max:30'],
-        ]);
-
-        $products = $filter->apply($input)
-            ->paginate(10)
-            ->withQueryString();
-
-        $lang = $request->query('lang', 'uk');
-
-        return view('product.admin', [
-            'products'   => $products,
-            'categories' => Category::orderBy('category_name')->pluck('category_name', 'id'),
-            'filters'    => Filter::orderBy('filter_name')->pluck('filter_name', 'filter_id'),
-            'lang'       => $lang,
-        ]);
-    }
-
-    public function create()
-    {
-        $filters = Filter::pluck('filter_name', 'filter_id');
-
-        return view('product.create', compact('filters'));
-    }
-
-    public function store(ProductRequest $request)
-    {
-        $data = $request->validated();
-
-        $product = Product::create([
-            'price'    => $data['price'],
-            'quantity' => $data['quantity'],
-        ]);
-
-        $product->translations()->create([
-            'locale'      => 'uk',
-            'name'        => $data['name'],
-            'description' => $data['description'] ?? null,
-        ]);
-
-        $product->filters()->sync($data['filters'] ?? []);
-
-        return redirect()->route('product.index');
+        return view('product.index', compact('products', 'filters', 'lang', 'filterId'));
     }
 
     public function show(Product $product)
@@ -113,42 +55,96 @@ class ProductController extends Controller
         return view('product.show', compact('product'));
     }
 
+    public function admin(Request $request, ProductFilter $filter)
+    {
+        Gate::authorize('manageProducts');
+
+        $input = $request->validate([
+            'search' => ['nullable', 'string', 'max:100'],
+            'category_id' => ['nullable', 'integer'],
+            'filter_id' => ['nullable', 'integer', 'exists:filter,filter_id'],
+            'sort' => ['nullable', 'string', 'max:30'],
+        ]);
+
+        $products = $filter->apply($input)
+            ->paginate(10)
+            ->withQueryString();
+
+        $filters = Filter::orderBy('filter_name')->pluck('filter_name', 'filter_id');
+        $lang = $request->query('lang', 'uk');
+
+        return view('product.admin', compact('products', 'filters', 'lang'));
+    }
+
+    public function create()
+    {
+        Gate::authorize('manageProducts');
+
+        $filters = Filter::orderBy('filter_name')->get();
+
+        return view('product.create', compact('filters'));
+    }
+
+    public function store(ProductRequest $request)
+    {
+        Gate::authorize('manageProducts');
+
+        $data = $request->validated();
+
+        $product = Product::create(Arr::only($data, ['price', 'quantity']));
+
+        ProductTranslation::create([
+            'product_id' => $product->id,
+            'locale' => 'uk',
+            'name' => $data['name'],
+            'description' => $data['description'] ?? null,
+        ]);
+
+        $product->filters()->sync($data['filters'] ?? []);
+
+        return redirect()->route('product.admin')->with('success', 'Товар додано до каталогу.');
+    }
+
     public function edit(Product $product)
     {
+        Gate::authorize('manageProducts');
+
         $product->load(['translations', 'filters']);
+        $filters = Filter::orderBy('filter_name')->get();
+        $selectedFilters = $product->filters->pluck('filter_id')->all();
 
-        $filters  = Filter::pluck('filter_name', 'filter_id');
-        $selected = $product->filters->pluck('filter_id')->all();
-
-        return view('product.edit', compact('product', 'filters', 'selected'));
+        return view('product.edit', compact('product', 'filters', 'selectedFilters'));
     }
 
     public function update(ProductRequest $request, Product $product)
     {
+        Gate::authorize('manageProducts');
+
         $data = $request->validated();
 
-        $product->update([
-            'price'    => $data['price'],
-            'quantity' => $data['quantity'],
-        ]);
+        $product->update(Arr::only($data, ['price', 'quantity']));
 
-        $product->translations()->updateOrCreate(
-            ['locale' => 'uk'],
-            [
-                'name'        => $data['name'],
+        $translation = $product->translations()->where('locale', 'uk')->first();
+        if ($translation) {
+            $translation->update([
+                'name' => $data['name'],
                 'description' => $data['description'] ?? null,
-            ]
-        );
+            ]);
+        }
 
         $product->filters()->sync($data['filters'] ?? []);
 
-        return redirect()->route('product.index');
+        return redirect()->route('product.admin')->with('success', 'Дані товару оновлено.');
     }
 
     public function destroy(Product $product)
     {
+        Gate::authorize('manageProducts');
+
+        $product->filters()->detach();
+        $product->translations()->delete();
         $product->delete();
 
-        return redirect()->route('product.index');
+        return redirect()->route('product.admin')->with('success', 'Товар видалено.');
     }
 }

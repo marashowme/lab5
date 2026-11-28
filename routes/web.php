@@ -12,42 +12,56 @@ Route::get('/', function () {
     return redirect()->route('product.index');
 });
 
-// ЗАХИЩЕНІ МАРШРУТИ (доступні лише автентифікованим користувачам)
+// ЗАХИЩЕНІ МАРШРУТИ (лише автентифіковані користувачі)
 Route::middleware('auth')->group(function () {
-    // Адміністрування товарів та блогу (обов'язково ДО маршрутів з {product} та {blog})
-    Route::get('/product/admin', [ProductController::class, 'admin'])->name('product.admin');
-    Route::get('/blog/admin', [BlogController::class, 'admin'])->name('blog.admin');
 
-    // Керування товарами (створення, редагування, оновлення, видалення)
-    Route::resource('product', ProductController::class)->except(['index', 'show']);
+    // --- Особистий кабінет ---
+    Route::view('/cabinet', 'cabinet')->name('cabinet');
 
-    // Керування записами блогу (створення, редагування, оновлення, видалення)
-    Route::resource('blog', BlogController::class)->except(['index', 'show']);
+    // --- Товари: потрібен дозвіл "manage products" ---
+    Route::middleware('permission:manage products')->group(function () {
+        // admin має бути ДО маршрутів з {product}
+        Route::get('/product/admin', [ProductController::class, 'admin'])->name('product.admin');
+        Route::resource('product', ProductController::class)->except(['index', 'show']);
+    });
 
-    // Список користувачів системи
-    Route::get('/users', [UserController::class, 'index'])->name('users.index');
+    // --- Блог: потрібен дозвіл "manage blog" ---
+    Route::middleware('permission:manage blog')->group(function () {
+        Route::get('/blog/admin', [BlogController::class, 'admin'])->name('blog.admin');
+        Route::resource('blog', BlogController::class)->except(['index', 'show']);
+    });
 
-    // Маршрути профілю Breeze
+    // --- Користувачі: лише роль admin ---
+    Route::middleware('role:admin')->group(function () {
+        Route::get('/users', [UserController::class, 'index'])->name('users.index');
+        Route::get('/users/{user}/edit', [UserController::class, 'edit'])->name('users.edit');
+        Route::put('/users/{user}', [UserController::class, 'update'])->name('users.update');
+        Route::delete('/users/{user}', [UserController::class, 'destroy'])->name('users.destroy');
+    });
+
+    // --- Профіль (Breeze): доступний будь-якому автентифікованому ---
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
     Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
 });
 
-// Публічні маршрути магазину комп'ютерної техніки (доступні всім)
+// Публічні маршрути магазину
 Route::get('/product', [ProductController::class, 'index'])->name('product.index');
 Route::get('/product/{product}', [ProductController::class, 'show'])->name('product.show');
 
-// Публічні маршрути блогу (доступні всім)
+// Публічні маршрути блогу
 Route::get('/blog', [BlogController::class, 'index'])->name('blog.index');
 Route::get('/blog/{blog}', [BlogController::class, 'show'])->name('blog.show');
 
-// Маршрут статистики
+// Статистика
 Route::get('/statistics', [StatsController::class, 'index'])->name('statistics.index');
 
-// Dashboard від Breeze
+// Контакти
+Route::view('/contacts', 'contacts')->name('contacts');
+
+// Dashboard (Breeze)
 Route::get('/dashboard', function () {
     return view('dashboard');
 })->middleware(['auth', 'verified'])->name('dashboard');
 
-// Маршрути автентифікації Breeze (login, register, logout тощо)
 require __DIR__.'/auth.php';
