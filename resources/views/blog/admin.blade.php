@@ -6,7 +6,9 @@
     <div class="container" style="max-width: 1200px; margin: 0 auto; padding: 20px;">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px;">
             <h1>Адміністрування блогу</h1>
-            <a href="{{ route('blog.create') }}" class="btn">Додати новий запис</a>
+            @can('create', App\Models\Blog::class)
+                <a href="{{ route('blog.create') }}" class="btn">Додати новий запис</a>
+            @endcan
         </div>
 
         {{-- Форма пошуку, фільтрації та сортування (Case3) --}}
@@ -118,12 +120,19 @@
                     </td>
                     <td style="padding: 12px;">{{ $blog->dt_created ? $blog->dt_created->format('d.m.Y H:i') : '—' }}</td>
                     <td style="padding: 12px; display:flex; gap:10px; align-items: center;">
-                        <a href="{{ route('blog.edit', $blog) }}" class="btn" style="background:#f59e0b; color:white; padding: 5px 10px; border-radius: 4px; text-decoration:none; font-size: 0.9em;">Редагувати</a>
-                        <form method="POST" action="{{ route('blog.destroy', $blog) }}" onsubmit="return confirm('Видалити запис?')" style="margin: 0;">
-                            @csrf
-                            @method('DELETE')
-                            <button type="submit" style="background:#ef4444; color:white; border:none; padding: 5px 10px; border-radius: 4px; cursor: pointer; font-size: 0.9em;">Видалити</button>
-                        </form>
+                        @can('update', $blog)
+                            <a href="{{ route('blog.edit', $blog) }}" style="background:#f59e0b; color:white; padding: 5px 10px; border-radius: 4px; text-decoration:none; font-size: 0.9em;">
+                                Редагувати
+                            </a>
+                        @endcan
+
+                        @can('delete', $blog)
+                            <form method="POST" action="{{ route('blog.destroy', $blog) }}" onsubmit="return confirm('Видалити запис?')" style="margin: 0;">
+                                @csrf
+                                @method('DELETE')
+                                <button type="submit" style="background:#ef4444; color:white; border:none; padding: 5px 10px; border-radius: 4px; cursor: pointer; font-size: 0.9em;">Видалити</button>
+                            </form>
+                        @endcan
                     </td>
                 </tr>
             @empty

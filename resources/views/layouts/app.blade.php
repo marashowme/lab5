@@ -63,6 +63,62 @@
             margin-bottom: 16px; padding: 12px 16px;
             background: #dcfce7; color: #166534; border-radius: 6px;
         }
+
+        /* ===== Футер ===== */
+        .site-footer {
+            margin: 8px;
+            background: #2b2b2b;
+            color: #e5e5e5;
+            border-radius: 8px;
+        }
+        .site-footer__inner {
+            max-width: 1100px;
+            margin: 0 auto;
+            padding: 20px 24px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 16px;
+        }
+        .site-footer__author {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+        }
+        .site-footer__avatar {
+            width: 44px;
+            height: 44px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, #3b82f6, #8b5cf6);
+            color: #fff;
+            font-weight: 700;
+            font-size: 15px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+        .site-footer__name {
+            font-weight: 700;
+            font-size: 16px;
+            color: #fff;
+        }
+        .site-footer__group {
+            font-size: 13px;
+            color: #a3a3a3;
+            margin-top: 2px;
+        }
+        .site-footer__meta {
+            font-size: 13px;
+            color: #a3a3a3;
+        }
+        @media (max-width: 600px) {
+            .site-footer__inner {
+                flex-direction: column;
+                text-align: center;
+            }
+        }
     </style>
 </head>
 <body class="antialiased">
@@ -74,13 +130,23 @@
         <a href="{{ route('product.index') }}">🖥️ Магазин техніки (Індивідуальне)</a>
         <a href="{{ route('blog.index') }}">📕 Блог</a>
         <a href="{{ url('/statistics') }}">📊 Статистика магазину</a>
+        <a href="{{ route('contacts') }}">📞 Контакти</a>
     </div>
 
     <div class="auth">
         @auth
-            <a href="{{ route('product.admin') }}">Товари (адмін)</a>
-            <a href="{{ route('blog.admin') }}">Блог (адмін)</a>
+            @can('manageProducts')
+                <a href="{{ route('product.admin') }}">Товари (адмін)</a>
+            @endcan
+
+            @can('manage blog')
+                <a href="{{ route('blog.admin') }}">Блог (адмін)</a>
+            @endcan
+
+            @role('admin')
             <a href="{{ route('users.index') }}">Користувачі</a>
+            @endrole
+
             <a href="{{ route('profile.edit') }}">Мій профіль</a>
             <form method="POST" action="{{ route('logout') }}" style="margin:0;">
                 @csrf
@@ -115,6 +181,22 @@
         @yield('content')
     </div>
 </main>
+
+<footer class="site-footer">
+    <div class="site-footer__inner">
+        <div class="site-footer__author">
+            <span class="site-footer__avatar">МЄ</span>
+            <div>
+                <div class="site-footer__name">Марочко Єгор Ростиславович</div>
+                <div class="site-footer__group">Студент групи РС-42</div>
+            </div>
+        </div>
+
+        <div class="site-footer__meta">
+            © {{ date('Y') }} Магазин комп'ютерної техніки
+        </div>
+    </div>
+</footer>
 
 </body>
 </html>

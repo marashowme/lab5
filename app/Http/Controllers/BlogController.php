@@ -9,29 +9,53 @@ use App\Models\Filter;
 use App\Queries\BlogFilter;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Gate;
 
 class BlogController extends Controller
 {
     public function index(Request $request)
     {
-        $lang = $request->query('lang', 'uk');
+        $lang = $request->query('lang', app()->getLocale() ?: 'uk');
 
-        $blogs = Blog::with(['category', 'author', 'filters', 'translations' => function ($query) use ($lang) {
-            // Обрана мова + українська як резервна
-            $query->whereIn('locale', [$lang, 'uk']);
-        }])->orderByDesc('dt_created')->paginate(6)->withQueryString();
+        $query = Blog::query()->with(['category', 'filters']);
 
-        return view('blog.index', compact('blogs', 'lang'));
+        if ($request->filled('search')) {
+            $search = $request->input('search');
+            $query->where('title', 'like', "%{$search}%");
+        }
+
+        if ($request->filled('category_id')) {
+            $query->where('category_id', $request->input('category_id'));
+        }
+
+        if ($request->filled('filter_id')) {
+            $filterId = $request->input('filter_id');
+            $query->whereHas('filters', fn ($q) => $q->whereKey($filterId));
+        }
+
+        $blogs = $query->orderByDesc('dt_created')->paginate(10)->withQueryString();
+        $categories = Category::orderBy('category_name')->pluck('category_name', 'category_id');
+        $filters = Filter::orderBy('filter_name')->pluck('filter_name', 'filter_id');
+
+        return view('blog.index', compact('blogs', 'categories', 'filters', 'lang'));
+    }
+
+    public function show(Request $request, Blog $blog)
+    {
+        $lang = $request->query('lang', app()->getLocale() ?: 'uk');
+        $blog->load(['category', 'filters']);
+
+        return view('blog.show', compact('blog', 'lang'));
     }
 
     public function admin(Request $request, BlogFilter $filter)
     {
         $input = $request->validate([
-            'title'        => ['nullable', 'string', 'max:200'],
+            'title' => ['nullable', 'string', 'max:200'],
             'categoryName' => ['nullable', 'string', 'max:100'],
-            'category_id'  => ['nullable', 'integer', 'exists:category,category_id'],
-            'filter_id'    => ['nullable', 'integer', 'exists:filter,filter_id'],
-            'sort'         => ['nullable', 'string', 'max:30'],
+            'category_id' => ['nullable', 'integer', 'exists:category,category_id'],
+            'filter_id' => ['nullable', 'integer', 'exists:filter,filter_id'],
+            'sort' => ['nullable', 'string', 'max:30'],
         ]);
 
         $blogs = $filter->apply($input)
@@ -39,75 +63,74 @@ class BlogController extends Controller
             ->withQueryString();
 
         return view('blog.admin', [
-            'blogs'      => $blogs,
+            'blogs' => $blogs,
             'categories' => Category::orderBy('category_name')->pluck('category_name', 'category_id'),
-            'filters'    => Filter::orderBy('filter_name')->pluck('filter_name', 'filter_id'),
+            'filters' => Filter::orderBy('filter_name')->pluck('filter_name', 'filter_id'),
         ]);
     }
 
     public function create()
     {
-        $categories = Category::orderBy('category_name')
-            ->pluck('category_name', 'category_id');
+        Gate::authorize('create', Blog::class);
 
-        $filters = Filter::orderBy('filter_name')
-            ->pluck('filter_name', 'filter_id');
+        $categories = Category::orderBy('category_name')->pluck('category_name', 'category_id');
+        $filters = Filter::orderBy('filter_name')->get();
 
         return view('blog.create', compact('categories', 'filters'));
     }
 
     public function store(BlogRequest $request)
     {
+        Gate::authorize('create', Blog::class);
+
         $data = $request->validated();
 
         $blog = Blog::create([
             ...Arr::except($data, ['filters']),
             'user_id' => auth()->id(),
+            'dt_created' => now(),
+            'dt_updated' => now(),
         ]);
 
         $blog->filters()->sync($data['filters'] ?? []);
 
-        return redirect()->route('blog.show', $blog);
-    }
-
-    public function show(Request $request, Blog $blog)
-    {
-        $lang = $request->query('lang', 'uk');
-
-        $blog->load(['category', 'author', 'translations', 'filters']);
-
-        return view('blog.show', compact('blog', 'lang'));
+        return redirect()->route('blog.admin')->with('success', 'Запис створено.');
     }
 
     public function edit(Blog $blog)
     {
-        $blog->load('filters');
+        Gate::authorize('update', $blog);
 
-        $categories = Category::orderBy('category_name')
-            ->pluck('category_name', 'category_id');
+        $categories = Category::orderBy('category_name')->pluck('category_name', 'category_id');
+        $filters = Filter::orderBy('filter_name')->get();
+        $selectedFilters = $blog->filters->pluck('filter_id')->all();
 
-        $filters = Filter::orderBy('filter_name')
-            ->pluck('filter_name', 'filter_id');
-
-        $selected = $blog->filters->pluck('filter_id')->all();
-
-        return view('blog.edit', compact('blog', 'categories', 'filters', 'selected'));
+        return view('blog.edit', compact('blog', 'categories', 'filters', 'selectedFilters'));
     }
 
     public function update(BlogRequest $request, Blog $blog)
     {
+        Gate::authorize('update', $blog);
+
         $data = $request->validated();
 
-        $blog->update(Arr::except($data, ['filters']));
+        $blog->update([
+            ...Arr::except($data, ['filters']),
+            'dt_updated' => now(),
+        ]);
+
         $blog->filters()->sync($data['filters'] ?? []);
 
-        return redirect()->route('blog.show', $blog);
+        return redirect()->route('blog.admin')->with('success', 'Запис оновлено.');
     }
 
     public function destroy(Blog $blog)
     {
+        Gate::authorize('delete', $blog);
+
+        $blog->filters()->detach();
         $blog->delete();
 
-        return redirect()->route('blog.admin');
+        return redirect()->route('blog.admin')->with('success', 'Запис видалено.');
     }
 }
